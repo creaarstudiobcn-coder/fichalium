@@ -40,7 +40,7 @@ export function AceptarForm({
 
       <div>
         <span className="mb-1 block text-sm font-medium text-navy/80">
-          Empleado
+          Cuenta
         </span>
         <p className="rounded-lg bg-offwhite px-3 py-2 text-sm text-navy">
           {employeeName} · {email}

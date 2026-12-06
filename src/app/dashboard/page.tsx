@@ -16,6 +16,8 @@ export default async function DashboardPage() {
 
   const { companyId, role, name, email } = session.user;
   const isOwner = role === "OWNER";
+  // La cuenta del cliente de un centro no tiene panel de empresa.
+  if (role === "CLIENT") redirect("/dashboard/incidencias");
 
   // Empresa suspendida/de baja: sin gestión. Solo le quedan sus informes.
   if (!canManage(await getCompanyStatus(companyId))) {

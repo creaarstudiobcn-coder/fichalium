@@ -9,6 +9,7 @@ declare module "next-auth" {
       companyId: string;
       role: string;
       employeeId: string | null;
+      siteId: string | null;
     } & DefaultSession["user"];
   }
 
@@ -16,6 +17,7 @@ declare module "next-auth" {
     companyId: string;
     role: string;
     employeeId: string | null;
+    siteId?: string | null;
   }
 }
 
@@ -25,5 +27,6 @@ declare module "next-auth/jwt" {
     companyId: string;
     role: string;
     employeeId: string | null;
+    siteId?: string | null;
   }
 }

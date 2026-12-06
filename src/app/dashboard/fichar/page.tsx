@@ -9,6 +9,8 @@ import { FicharButton } from "./FicharButton";
 export default async function FicharPage() {
   const session = await auth();
   if (!session?.user) redirect("/login");
+  // El cliente de un centro no ficha ni ve el estado del equipo.
+  if (session.user.role === "CLIENT") redirect("/dashboard/incidencias");
 
   // Empresa suspendida/de baja: no se admiten fichajes nuevos (son append-only:
   // lo que entre aquí no se puede deshacer).

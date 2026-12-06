@@ -87,6 +87,18 @@ const statements = [
   `ALTER TABLE audit_logs FORCE  ROW LEVEL SECURITY`,
   `ALTER TABLE password_reset_tokens ENABLE ROW LEVEL SECURITY`,
   `ALTER TABLE password_reset_tokens FORCE  ROW LEVEL SECURITY`,
+  `ALTER TABLE sites ENABLE ROW LEVEL SECURITY`,
+  `ALTER TABLE sites FORCE  ROW LEVEL SECURITY`,
+  `ALTER TABLE task_templates ENABLE ROW LEVEL SECURITY`,
+  `ALTER TABLE task_templates FORCE  ROW LEVEL SECURITY`,
+  `ALTER TABLE task_completions ENABLE ROW LEVEL SECURITY`,
+  `ALTER TABLE task_completions FORCE  ROW LEVEL SECURITY`,
+  `ALTER TABLE incidents ENABLE ROW LEVEL SECURITY`,
+  `ALTER TABLE incidents FORCE  ROW LEVEL SECURITY`,
+  `ALTER TABLE incident_photos ENABLE ROW LEVEL SECURITY`,
+  `ALTER TABLE incident_photos FORCE  ROW LEVEL SECURITY`,
+  `ALTER TABLE incident_updates ENABLE ROW LEVEL SECURITY`,
+  `ALTER TABLE incident_updates FORCE  ROW LEVEL SECURITY`,
 
   // ───────────────────────── companies ─────────────────────────
   // El "tenant key" de companies es su propio id. Estricto: solo ves/escribes
@@ -138,6 +150,61 @@ const statements = [
   `CREATE POLICY time_entries_tenant ON time_entries
      USING (company_id = ${TENANT})
      WITH CHECK (company_id = ${TENANT})`,
+
+  // ───────────── centros, tareas e incidencias (aislamiento estricto) ─────────────
+  // Mismo patrón que employees/time_entries: sin contexto de tenant → 0 filas.
+  // El acotado por CENTRO (rol CLIENT) lo hace el código (src/lib/sites.ts):
+  // la RLS aísla empresas, no centros dentro de una empresa.
+  `DROP POLICY IF EXISTS sites_tenant ON sites`,
+  `CREATE POLICY sites_tenant ON sites
+     USING (company_id = ${TENANT})
+     WITH CHECK (company_id = ${TENANT})`,
+  `DROP POLICY IF EXISTS task_templates_tenant ON task_templates`,
+  `CREATE POLICY task_templates_tenant ON task_templates
+     USING (company_id = ${TENANT})
+     WITH CHECK (company_id = ${TENANT})`,
+  `DROP POLICY IF EXISTS task_completions_tenant ON task_completions`,
+  `CREATE POLICY task_completions_tenant ON task_completions
+     USING (company_id = ${TENANT})
+     WITH CHECK (company_id = ${TENANT})`,
+  `DROP POLICY IF EXISTS incidents_tenant ON incidents`,
+  `CREATE POLICY incidents_tenant ON incidents
+     USING (company_id = ${TENANT})
+     WITH CHECK (company_id = ${TENANT})`,
+  `DROP POLICY IF EXISTS incident_photos_tenant ON incident_photos`,
+  `CREATE POLICY incident_photos_tenant ON incident_photos
+     USING (company_id = ${TENANT})
+     WITH CHECK (company_id = ${TENANT})`,
+  `DROP POLICY IF EXISTS incident_updates_tenant ON incident_updates`,
+  `CREATE POLICY incident_updates_tenant ON incident_updates
+     USING (company_id = ${TENANT})
+     WITH CHECK (company_id = ${TENANT})`,
+
+  // task_completions e incident_updates son APPEND-ONLY (registro de lo hecho y
+  // de cada cambio de estado): UPDATE nunca; DELETE solo en purga controlada.
+  `CREATE OR REPLACE FUNCTION registro_append_only() RETURNS trigger AS $func$
+     BEGIN
+       IF (TG_OP = 'UPDATE') THEN
+         RAISE EXCEPTION '% es APPEND-ONLY: UPDATE no permitido (id=%).', TG_TABLE_NAME, OLD.id
+           USING ERRCODE = 'restrict_violation';
+       ELSIF (TG_OP = 'DELETE') THEN
+         IF (${PURGE} = 'on') THEN
+           RETURN OLD;
+         END IF;
+         RAISE EXCEPTION '% es APPEND-ONLY: DELETE no permitido (id=%).', TG_TABLE_NAME, OLD.id
+           USING ERRCODE = 'restrict_violation';
+       END IF;
+       RETURN NULL;
+     END;
+   $func$ LANGUAGE plpgsql`,
+  `DROP TRIGGER IF EXISTS task_completions_no_mutation ON task_completions`,
+  `CREATE TRIGGER task_completions_no_mutation
+     BEFORE UPDATE OR DELETE ON task_completions
+     FOR EACH ROW EXECUTE FUNCTION registro_append_only()`,
+  `DROP TRIGGER IF EXISTS incident_updates_no_mutation ON incident_updates`,
+  `CREATE TRIGGER incident_updates_no_mutation
+     BEFORE UPDATE OR DELETE ON incident_updates
+     FOR EACH ROW EXECUTE FUNCTION registro_append_only()`,
 
   // ───────────────────────── invitations ─────────────────────────
   // SELECT: tu propia empresa, O durante la aceptación (app.invite_accept='on'),

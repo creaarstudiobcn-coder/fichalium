@@ -70,6 +70,55 @@ export async function createInvitation(
   return { token: rawToken, expiresAt };
 }
 
+/**
+ * Invitación para el RESPONSABLE DEL CLIENTE de un centro (rol CLIENT): no hay
+ * ficha de empleado; la cuenta queda limitada a ese centro (users.site_id).
+ * Invalida las pendientes previas del mismo email en ese centro.
+ */
+export async function createClientInvitation(
+  companyId: string,
+  createdByUserId: string,
+  input: { siteId: string; name: string; email: string },
+): Promise<{ token: string; expiresAt: Date }> {
+  const rawToken = randomBytes(32).toString("hex");
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000);
+  const email = input.email.trim().toLowerCase();
+  const name = input.name.trim();
+  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new InvitationError("Nombre o email no válidos.");
+  }
+
+  await withTenant(companyId, async (tx) => {
+    const site = await tx.site.findUnique({ where: { id: input.siteId } });
+    if (!site || !site.active) {
+      throw new InvitationError("Centro no encontrado o inactivo.");
+    }
+    const account = await tx.user.findFirst({ where: { email } });
+    if (account) {
+      throw new InvitationError("Ya existe una cuenta con ese email.");
+    }
+    await tx.invitation.updateMany({
+      where: { siteId: input.siteId, email, acceptedAt: null },
+      data: { expiresAt: new Date(0) },
+    });
+    await tx.invitation.create({
+      data: {
+        companyId,
+        siteId: input.siteId,
+        name,
+        email,
+        role: "CLIENT",
+        tokenHash,
+        expiresAt,
+        createdBy: createdByUserId,
+      },
+    });
+  });
+
+  return { token: rawToken, expiresAt };
+}
+
 export type ValidInvitation = {
   state: "valid";
   employeeName: string;
@@ -92,9 +141,21 @@ export async function getValidInvitation(
   if (inv.acceptedAt) return { state: "accepted" };
   if (inv.expiresAt.getTime() < Date.now()) return { state: "expired" };
 
+  if (inv.role === "CLIENT") {
+    const site = inv.siteId
+      ? await withTenant(inv.companyId, (tx) =>
+          tx.site.findUnique({ where: { id: inv.siteId! } }),
+        )
+      : null;
+    if (!site || !site.active) return { state: "not_found" };
+    return { state: "valid", employeeName: inv.name ?? inv.email, email: inv.email };
+  }
+
   // Conocemos la empresa: leemos el empleado bajo su contexto de tenant.
+  if (!inv.employeeId) return { state: "not_found" };
+  const employeeId = inv.employeeId;
   const employee = await withTenant(inv.companyId, (tx) =>
-    tx.employee.findUnique({ where: { id: inv.employeeId } }),
+    tx.employee.findUnique({ where: { id: employeeId } }),
   );
   if (!employee || !employee.active) return { state: "not_found" };
 
@@ -131,6 +192,33 @@ export async function acceptInvitation(
         throw new InvitationError("La invitación ya no es válida.");
       }
 
+      if (inv.role === "CLIENT") {
+        const site = inv.siteId
+          ? await tx.site.findUnique({ where: { id: inv.siteId } })
+          : null;
+        if (!site || !site.active) {
+          throw new InvitationError("El centro ya no está disponible.");
+        }
+        await tx.user.create({
+          data: {
+            email: inv.email,
+            name: inv.name ?? inv.email,
+            passwordHash,
+            companyId: inv.companyId,
+            role: "CLIENT",
+            siteId: site.id,
+          },
+        });
+        await tx.invitation.update({
+          where: { id: inv.id },
+          data: { acceptedAt: new Date() },
+        });
+        return;
+      }
+
+      if (!inv.employeeId) {
+        throw new InvitationError("La invitación no es válida.");
+      }
       const employee = await tx.employee.findUnique({
         where: { id: inv.employeeId },
       });

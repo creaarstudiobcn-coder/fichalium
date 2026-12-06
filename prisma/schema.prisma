@@ -16,6 +16,7 @@ enum Role {
   OWNER // quien registra la empresa
   ADMIN
   EMPLOYEE
+  CLIENT // responsable del cliente de un CENTRO: solo ve su centro (tareas, incidencias, horas)
   SUPERADMIN // dueño de la plataforma; NUNCA se crea por registro, solo por script
 }
 
@@ -38,13 +39,19 @@ model Company {
   createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
-  users          User[]
-  employees      Employee[]
-  timeEntries    TimeEntry[]
-  invitations    Invitation[]
-  subscription   Subscription?
-  auditLogs      AuditLog[]
-  passwordResets PasswordResetToken[]
+  users           User[]
+  employees       Employee[]
+  timeEntries     TimeEntry[]
+  invitations     Invitation[]
+  subscription    Subscription?
+  auditLogs       AuditLog[]
+  passwordResets  PasswordResetToken[]
+  sites           Site[]
+  taskTemplates   TaskTemplate[]
+  taskCompletions TaskCompletion[]
+  incidents       Incident[]
+  incidentPhotos  IncidentPhoto[]
+  incidentUpdates IncidentUpdate[]
 
   @@map("companies")
 }
@@ -59,15 +66,22 @@ model User {
   // Cuenta de un EMPLOYEE enlazada a su ficha de empleado. NULL para OWNER/ADMIN
   // (no tienen jornada propia). Único: un empleado tiene como mucho una cuenta.
   employeeId   String?  @unique @map("employee_id")
+  // Solo para rol CLIENT: el centro al que se limita su acceso. NULL en el resto.
+  siteId       String?  @map("site_id")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  company        Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee       Employee?   @relation("EmployeeAccount", fields: [employeeId], references: [id], onDelete: SetNull)
-  createdEntries TimeEntry[] @relation("EntryCreator")
-  passwordResets PasswordResetToken[]
+  company          Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site             Site?                @relation("SiteClients", fields: [siteId], references: [id], onDelete: SetNull)
+  taskCompletions  TaskCompletion[]
+  incidentsCreated Incident[]           @relation("IncidentCreator")
+  incidentUpdates  IncidentUpdate[]
+  employee         Employee?            @relation("EmployeeAccount", fields: [employeeId], references: [id], onDelete: SetNull)
+  createdEntries   TimeEntry[]          @relation("EntryCreator")
+  passwordResets   PasswordResetToken[]
 
   @@index([companyId])
+  @@index([siteId])
   @@map("users")
 }
 
@@ -77,15 +91,20 @@ model Employee {
   name      String
   email     String
   active    Boolean  @default(true)
+  // Centro de trabajo asignado (opcional). Decide qué lista de tareas ve y en
+  // qué informe de horas del centro cuenta su jornada.
+  siteId    String?  @map("site_id")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site        Site?        @relation(fields: [siteId], references: [id], onDelete: SetNull)
   timeEntries TimeEntry[]
   account     User?        @relation("EmployeeAccount")
   invitations Invitation[]
 
   // Email único DENTRO de la empresa (no global): el índice incluye company_id.
   @@unique([companyId, email])
+  @@index([siteId])
   @@map("employees")
 }
 
@@ -95,7 +114,10 @@ model Employee {
 model Invitation {
   id         String    @id @default(cuid())
   companyId  String    @map("company_id")
-  employeeId String    @map("employee_id")
+  // EMPLOYEE: la ficha de empleado. CLIENT: null (va con siteId + name).
+  employeeId String?   @map("employee_id")
+  siteId     String?   @map("site_id")
+  name       String?
   email      String
   tokenHash  String    @unique @map("token_hash")
   role       Role      @default(EMPLOYEE)
@@ -104,11 +126,13 @@ model Invitation {
   createdBy  String    @map("created_by")
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  company  Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  site     Site?     @relation(fields: [siteId], references: [id], onDelete: Cascade)
 
   @@index([companyId])
   @@index([employeeId])
+  @@index([siteId])
   @@map("invitations")
 }
 
@@ -176,14 +200,14 @@ model TimeEntry {
   // opcional: si el empleado deniega el permiso del navegador, ficha igual y
   // estas columnas quedan null. Solo el empleador (OWNER/ADMIN) las ve; nunca el
   // propio empleado. Ver src/lib/reports.ts y la vista de informes.
-  lat        Float? // latitud WGS84
-  lng        Float? // longitud WGS84
-  accuracy   Float? @map("accuracy") // precisión estimada en metros
+  lat      Float? // latitud WGS84
+  lng      Float? // longitud WGS84
+  accuracy Float? @map("accuracy") // precisión estimada en metros
 
-  company     Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  employee    Employee   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  creator     User       @relation("EntryCreator", fields: [createdBy], references: [id], onDelete: Restrict)
-  corrects    TimeEntry? @relation("Corrections", fields: [correctsId], references: [id], onDelete: SetNull)
+  company     Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  creator     User        @relation("EntryCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  corrects    TimeEntry?  @relation("Corrections", fields: [correctsId], references: [id], onDelete: SetNull)
   correctedBy TimeEntry[] @relation("Corrections")
 
   @@index([companyId])
@@ -210,4 +234,155 @@ model AuditLog {
   @@index([targetCompanyId])
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+// ───────────────────────── Centros, tareas e incidencias ─────────────────────────
+// Para empresas de servicios (p. ej. limpieza) que trabajan en centros de sus
+// clientes: lista de tareas por centro, control de su ejecución con fecha y hora,
+// e incidencias que abre el cliente con fotos. Todo con company_id + RLS.
+
+enum TaskFrequency {
+  DAILY
+  TWICE_WEEKLY // 2 veces por semana: una de lunes a miércoles y otra de jueves a domingo
+  WEEKLY
+  FORTNIGHTLY // quincenal: semanas ISO emparejadas
+  MONTHLY
+  QUARTERLY
+  BIANNUAL
+  ANNUAL
+}
+
+enum IncidentStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+model Site {
+  id                   String   @id @default(cuid())
+  companyId            String   @map("company_id")
+  name                 String
+  address              String?
+  // Jornada prevista: minutos por día laborable y días de la semana (1=lunes … 7=domingo).
+  plannedMinutesPerDay Int      @default(0) @map("planned_minutes_per_day")
+  workdays             String   @default("12345")
+  active               Boolean  @default(true)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employees   Employee[]
+  clients     User[]           @relation("SiteClients")
+  invitations Invitation[]
+  tasks       TaskTemplate[]
+  completions TaskCompletion[]
+  incidents   Incident[]
+
+  @@index([companyId])
+  @@map("sites")
+}
+
+model TaskTemplate {
+  id          String        @id @default(cuid())
+  companyId   String        @map("company_id")
+  siteId      String        @map("site_id")
+  area        String // zona: «Lavabos», «Office»…
+  description String
+  frequency   TaskFrequency
+  sortOrder   Int           @default(0) @map("sort_order")
+  active      Boolean       @default(true)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site        Site             @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  completions TaskCompletion[]
+
+  @@index([companyId])
+  @@index([siteId])
+  @@map("task_templates")
+}
+
+// APPEND-ONLY (trigger en BD, como time_entries): una tarea hecha queda
+// registrada con su fecha y hora; no se edita ni se borra.
+model TaskCompletion {
+  id         String   @id @default(cuid())
+  companyId  String   @map("company_id")
+  siteId     String   @map("site_id")
+  templateId String   @map("template_id")
+  doneById   String   @map("done_by_id")
+  doneAt     DateTime @default(now()) @map("done_at") @db.Timestamptz
+  note       String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site     Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  template TaskTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  doneBy   User         @relation(fields: [doneById], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([siteId, doneAt])
+  @@index([templateId])
+  @@map("task_completions")
+}
+
+model Incident {
+  id              String         @id @default(cuid())
+  companyId       String         @map("company_id")
+  siteId          String         @map("site_id")
+  title           String
+  description     String
+  status          IncidentStatus @default(OPEN)
+  createdById     String         @map("created_by_id")
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  // Primera vez que pasa a EN CURSO (tiempo de respuesta) y a RESUELTA (resolución).
+  firstResponseAt DateTime?      @map("first_response_at") @db.Timestamptz
+  resolvedAt      DateTime?      @map("resolved_at") @db.Timestamptz
+  updatedAt       DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+
+  company   Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  site      Site             @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  createdBy User             @relation("IncidentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  photos    IncidentPhoto[]
+  updates   IncidentUpdate[]
+
+  @@index([companyId])
+  @@index([siteId, createdAt])
+  @@map("incidents")
+}
+
+// Foto adjunta (JPEG reducida en el navegador). Se sirve solo por un handler
+// que re-verifica sesión, empresa y centro.
+model IncidentPhoto {
+  id         String   @id @default(cuid())
+  companyId  String   @map("company_id")
+  incidentId String   @map("incident_id")
+  mime       String
+  data       Bytes
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([incidentId])
+  @@map("incident_photos")
+}
+
+// Historial de la incidencia (cambios de estado y comentarios). APPEND-ONLY.
+model IncidentUpdate {
+  id         String          @id @default(cuid())
+  companyId  String          @map("company_id")
+  incidentId String          @map("incident_id")
+  authorId   String          @map("author_id")
+  fromStatus IncidentStatus? @map("from_status")
+  toStatus   IncidentStatus? @map("to_status")
+  note       String?
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  incident Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([companyId])
+  @@index([incidentId])
+  @@map("incident_updates")
 }

@@ -26,6 +26,8 @@ export default async function InformesPage({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
+  // El cliente de un centro ve las horas de SU centro en /dashboard/horas-centro.
+  if (session.user.role === "CLIENT") redirect("/dashboard/horas-centro");
 
   const params = await searchParams;
   // El EMPLOYEE solo ve SU jornada: el alcance sale de la sesión, no de la URL.

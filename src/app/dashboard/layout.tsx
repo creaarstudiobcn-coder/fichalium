@@ -28,6 +28,8 @@ export default async function DashboardLayout({
   const session = await auth();
   if (!session?.user) redirect("/login");
   const isOwner = session.user.role === "OWNER";
+  const isClient = session.user.role === "CLIENT";
+  const isManagerRole = isOwner || session.user.role === "ADMIN";
 
   // Estado de plataforma, en vivo cada request. Este layout AVISA y esconde lo
   // que no se puede usar, pero NO es el control de acceso: los layouts no se
@@ -54,9 +56,22 @@ export default async function DashboardLayout({
           <div className="no-scrollbar order-last -mx-1 flex w-full flex-wrap items-center gap-1 sm:order-none sm:mx-0 sm:w-auto sm:flex-1 sm:flex-nowrap sm:overflow-x-auto sm:whitespace-nowrap">
             {/* Sin gestión solo quedan los informes: el registro horario es una
                 obligación legal del cliente y nunca se le retira. */}
-            {manage && <NavLink href="/dashboard">Panel</NavLink>}
-            {manage && <NavLink href="/dashboard/fichar">Fichar</NavLink>}
-            <NavLink href="/dashboard/informes">Informes</NavLink>
+            {isClient ? (
+              <>
+                <NavLink href="/dashboard/incidencias">Incidencias</NavLink>
+                <NavLink href="/dashboard/tareas">Tareas</NavLink>
+                <NavLink href="/dashboard/horas-centro">Horas</NavLink>
+              </>
+            ) : (
+              <>
+                {manage && <NavLink href="/dashboard">Panel</NavLink>}
+                {manage && <NavLink href="/dashboard/fichar">Fichar</NavLink>}
+                <NavLink href="/dashboard/informes">Informes</NavLink>
+                {manage && <NavLink href="/dashboard/tareas">Tareas</NavLink>}
+                {manage && <NavLink href="/dashboard/incidencias">Incidencias</NavLink>}
+                {manage && isManagerRole && <NavLink href="/dashboard/centros">Centros</NavLink>}
+              </>
+            )}
             {manage && isOwner && (
               <NavLink href="/dashboard/empleados">Empleados</NavLink>
             )}

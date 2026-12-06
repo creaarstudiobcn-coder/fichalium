@@ -19,9 +19,17 @@ export async function purgeTenant(companyId: string) {
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.current_company', ${companyId}, true)`;
     await tx.$executeRaw`SELECT set_config('app.allow_purge', 'on', true)`;
+    // Centros/tareas/incidencias antes que users (FK Restrict) y que sites.
+    await tx.incidentUpdate.deleteMany({ where: { companyId } });
+    await tx.incidentPhoto.deleteMany({ where: { companyId } });
+    await tx.incident.deleteMany({ where: { companyId } });
+    await tx.taskCompletion.deleteMany({ where: { companyId } });
+    await tx.taskTemplate.deleteMany({ where: { companyId } });
     await tx.timeEntry.deleteMany({ where: { companyId } });
     await tx.employee.deleteMany({ where: { companyId } });
     await tx.user.deleteMany({ where: { companyId } });
+    await tx.invitation.deleteMany({ where: { companyId } });
+    await tx.site.deleteMany({ where: { companyId } });
     await tx.company.delete({ where: { id: companyId } });
   });
 }

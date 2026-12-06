@@ -58,7 +58,11 @@ export function scopeReportToViewer(
   filters: ReportFilters,
   viewer: ReportViewer,
 ): ReportScope {
-  if (viewer.role !== "EMPLOYEE") return filters;
+  // Solo la empresa (OWNER/ADMIN) ve a todo el equipo. Cualquier otro rol que
+  // no sea EMPLOYEE (p. ej. CLIENT, que ve las horas de SU centro por
+  // getSiteHours) no ve nada aquí: fail-closed, nunca "todos".
+  if (viewer.role === "OWNER" || viewer.role === "ADMIN") return filters;
+  if (viewer.role !== "EMPLOYEE") return null;
   if (!viewer.employeeId) return null;
   return { ...filters, employeeId: viewer.employeeId };
 }

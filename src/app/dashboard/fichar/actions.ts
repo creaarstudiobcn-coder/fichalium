@@ -47,8 +47,11 @@ export async function clockAction(
       return { error: "Tu cuenta no está vinculada a un empleado." };
     }
     employeeId = session.user.employeeId;
-  } else {
+  } else if (session.user.role === "OWNER" || session.user.role === "ADMIN") {
     employeeId = String(formData.get("employeeId") ?? "");
+  } else {
+    // CLIENT u otro rol: no ficha por nadie (fail-closed).
+    return { error: "Tu cuenta no puede fichar." };
   }
 
   const type = String(formData.get("type") ?? "");
