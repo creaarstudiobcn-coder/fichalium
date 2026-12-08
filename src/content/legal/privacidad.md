@@ -1,6 +1,6 @@
 # Política de Privacidad
 
-**Última actualización:** 22 de julio de 2026
+**Última actualización:** 8 de diciembre de 2026
 
 Esta Política de Privacidad describe cómo Dependalium Global Services S.L. trata los datos personales de los usuarios del sitio web fichalium.es y del servicio Fichalium, de conformidad con el Reglamento (UE) 2016/679 (RGPD) y la Ley Orgánica 3/2018, de Protección de Datos Personales y garantía de los derechos digitales (LOPDGDD).
 
@@ -25,6 +25,12 @@ Según la relación que el usuario mantenga con Fichalium, podemos tratar las si
 - Datos identificativos (nombre, email).
 - Registros de jornada (marcas de entrada y salida, horas trabajadas).
 - Datos de geolocalización del fichaje (latitud, longitud y precisión estimada), **cuando la empresa cliente activa esta función y la persona empleada concede el permiso** en su dispositivo. Ver el detalle en la sección «Geolocalización del fichaje».
+- Tareas marcadas como hechas en el centro de trabajo (qué tarea, quién la marcó, fecha, hora y nota).
+- Incidencias del centro de trabajo: texto, comentarios, autoría, fechas y **fotos que la persona usuaria decide adjuntar**. Las fotos son opcionales y deben mostrar la incidencia, no a personas.
+
+**De la persona responsable del centro donde se presta el servicio, si la empresa cliente le da acceso:**
+- Datos identificativos y de la cuenta (nombre, email, credenciales de acceso).
+- Incidencias, comentarios y fotos que envíe. Esta persona solo ve las tareas, las incidencias y las horas de su centro.
 
 > **Importante sobre el registro horario:** cuando una empresa cliente utiliza Fichalium para registrar la jornada de su personal, dicha empresa actúa como responsable del tratamiento de los datos de sus empleados, y Dependalium Global Services S.L. actúa como **encargado del tratamiento**, tratando esos datos únicamente conforme a las instrucciones de la empresa cliente y al contrato de encargo correspondiente.
 
@@ -44,6 +50,7 @@ Fichalium permite a la empresa cliente registrar la **ubicación puntual** de la
 | Finalidad | Base jurídica |
 |---|---|
 | Prestar el servicio de control horario y gestión de cuentas | Ejecución de un contrato (art. 6.1.b RGPD) |
+| Registrar las tareas hechas y gestionar las incidencias del centro de trabajo | Ejecución de un contrato (art. 6.1.b RGPD) e interés legítimo de la empresa cliente en controlar el servicio (art. 6.1.f RGPD) |
 | Gestionar la facturación y los pagos de la suscripción | Ejecución de un contrato y obligación legal |
 | Atender consultas y soporte | Consentimiento / interés legítimo |
 | Cumplir obligaciones legales (incl. normativa de registro de jornada) | Obligación legal (art. 6.1.c RGPD) |
