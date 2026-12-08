@@ -31,6 +31,7 @@ export type SiteFormValues = {
   address: string | null;
   plannedMinutesPerDay: number;
   workdays: string;
+  startsOn: string | null;
   active: boolean;
 };
 
@@ -79,6 +80,11 @@ export function SiteForm({ site }: { site?: SiteFormValues }) {
           ))}
         </div>
       </fieldset>
+      <div className="sm:col-span-2">
+        <label className={label} htmlFor="startsOn">El servicio empieza el</label>
+        <input id="startsOn" name="startsOn" type="date" defaultValue={site?.startsOn ?? ""} className={`${input} mt-1`} />
+        <p className="mt-1 text-xs text-navy/50">Antes de ese día no se cuentan horas ni tareas previstas. Si lo dejas vacío, se cuenta siempre.</p>
+      </div>
       {site && (
         <label className="flex items-center gap-2 text-sm text-navy/80 sm:col-span-2">
           <input type="checkbox" name="active" defaultChecked={site.active} /> Centro activo

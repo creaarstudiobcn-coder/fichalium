@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import type { Session } from "next-auth";
 import { auth } from "@/auth";
 import { getCompanyStatus, canManage, blockedMessage } from "@/lib/access";
-import { isManager } from "@/lib/centros-politica";
+import { esFecha, isManager } from "@/lib/centros-politica";
 import {
   CentroError,
   assignEmployeeToSite,
@@ -46,6 +46,8 @@ function parseSiteForm(formData: FormData): SiteInput | string {
   const address = String(formData.get("address") ?? "").trim() || null;
   const hours = Number(String(formData.get("plannedHours") ?? "0").replace(",", "."));
   const workdays = DAY_CODES.filter((d) => formData.get(`d${d}`) === "on").join("");
+  const startsOn = String(formData.get("startsOn") ?? "").trim() || null;
+  if (startsOn && !esFecha(startsOn)) return "La fecha de inicio del servicio no es válida.";
   if (name.length < 2 || name.length > 120) return "Pon un nombre de centro.";
   if (!Number.isFinite(hours) || hours < 0 || hours > 24) {
     return "Las horas previstas por día deben estar entre 0 y 24.";
@@ -55,6 +57,7 @@ function parseSiteForm(formData: FormData): SiteInput | string {
     address,
     plannedMinutesPerDay: Math.round(hours * 60),
     workdays: workdays || "12345",
+    startsOn,
   };
 }
 

@@ -47,6 +47,7 @@ export default async function CentroPage({ params }: { params: Promise<{ id: str
               address: site.address,
               plannedMinutesPerDay: site.plannedMinutesPerDay,
               workdays: site.workdays,
+              startsOn: site.startsOn,
               active: site.active,
             }}
           />

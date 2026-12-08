@@ -61,7 +61,7 @@ export default async function HorasCentroPage({ searchParams }: { searchParams: 
         )}
       </nav>
 
-      <DescargasPdf base="/dashboard/horas-centro/pdf" siteId={site.id} month={month} />
+      <DescargasPdf base="/dashboard/horas-centro/pdf" siteId={site.id} month={month} startsOn={site.startsOn} />
 
       <dl className="mt-6 grid gap-3 rounded-xl border border-navy/10 bg-white p-5 text-sm sm:grid-cols-3">
         <div>

@@ -155,10 +155,7 @@ export function parseWorkdays(workdays: string): Set<number> {
  * jornada prevista y 0 h hechas.
  */
 export function plannedDays(month: string, workdays: string, upTo?: string): string[] {
-  const set = parseWorkdays(workdays);
-  return daysOfMonth(month).filter(
-    (d) => set.has(isoWeekday(d)) && (!upTo || d <= upTo),
-  );
+  return serviceDaysOf(periodoMes(month), { workdays }, upTo);
 }
 
 /**
@@ -172,7 +169,21 @@ export function expectedInMonth(
   workdays: string,
   upTo?: string,
 ): number {
-  const days = plannedDays(month, workdays, upTo);
+  return expectedInPeriodo(freq, periodoMes(month), { workdays }, upTo);
+}
+
+/**
+ * Veces previstas en un periodo. En una semana, las quincenales o más largas
+ * dan 0: no toca hacerlas cada semana y no deben salir como pendientes.
+ */
+export function expectedInPeriodo(
+  freq: TaskFrequency,
+  periodo: Periodo,
+  servicio: Servicio,
+  upTo?: string,
+): number {
+  const days = serviceDaysOf(periodo, servicio, upTo);
+  if (periodo.tipo === "semana") return expectedInWeeks(freq, days);
   if (freq === "FORTNIGHTLY") return new Set(days.map(fortnightIndex)).size;
   if (freq === "MONTHLY") return days.length > 0 ? 1 : 0;
   return expectedInWeeks(freq, days);
@@ -212,13 +223,7 @@ export function parsePeriodo(
   q: { semana?: string | null; mes?: string | null },
   now: Date = new Date(),
 ): Periodo {
-  if (q.semana && /^\d{4}-\d{2}-\d{2}$/.test(q.semana)) {
-    const d = new Date(`${q.semana}T12:00:00Z`);
-    // Descarta fechas imposibles (2026-02-31 se convertiría en otro día).
-    if (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === q.semana) {
-      return periodoSemana(q.semana);
-    }
-  }
+  if (q.semana && esFecha(q.semana)) return periodoSemana(q.semana);
   return periodoMes(parseMonth(q.mes ?? undefined, now));
 }
 
@@ -227,31 +232,37 @@ export function semanasDelMes(month: string, today: string): string[] {
   return [...new Set(daysOfMonth(month).map(isoWeekMonday))].filter((l) => l <= today);
 }
 
-/**
- * Veces previstas en un periodo. En una semana, las quincenales o más largas
- * dan 0: no toca hacerlas cada semana y no deben salir como pendientes.
- */
-export function expectedInPeriodo(
-  freq: TaskFrequency,
-  periodo: Periodo,
-  workdays: string,
-  upTo?: string,
-): number {
-  if (periodo.tipo === "mes") return expectedInMonth(freq, periodo.mes, workdays, upTo);
-  return expectedInWeeks(freq, serviceDaysOf(periodo, workdays, upTo));
+/** Patrón de servicio de un centro: días de la semana y primer día de servicio. */
+export type Servicio = { workdays: string; startsOn?: string | null };
+
+/** Días con servicio de un periodo; ninguno antes de que empiece el servicio. */
+export function serviceDaysOf(periodo: Periodo, servicio: Servicio, upTo?: string): string[] {
+  const set = parseWorkdays(servicio.workdays);
+  return periodo.days.filter(
+    (d) =>
+      set.has(isoWeekday(d)) &&
+      (!servicio.startsOn || d >= servicio.startsOn) &&
+      (!upTo || d <= upTo),
+  );
+}
+
+/** ¿Todo el periodo es anterior al inicio del servicio? */
+export function antesDelInicio(periodo: Periodo, startsOn: string | null | undefined): boolean {
+  return !!startsOn && periodo.days[periodo.days.length - 1] < startsOn;
 }
 
 /** ¿Queda algún día con servicio por acabar (hoy incluido)? */
-export function periodoEnCurso(periodo: Periodo, workdays: string, now: Date): boolean {
-  const days = serviceDaysOf(periodo, workdays);
+export function periodoEnCurso(periodo: Periodo, servicio: Servicio, now: Date): boolean {
+  const days = serviceDaysOf(periodo, servicio);
   const last = days[days.length - 1] ?? periodo.days[periodo.days.length - 1];
   return last >= madridDayKey(now);
 }
 
-/** Días con servicio de un periodo según el patrón del centro. */
-export function serviceDaysOf(periodo: Periodo, workdays: string, upTo?: string): string[] {
-  const set = parseWorkdays(workdays);
-  return periodo.days.filter((d) => set.has(isoWeekday(d)) && (!upTo || d <= upTo));
+/** "YYYY-MM-DD" que existe en el calendario. */
+export function esFecha(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
 /** Datos de tiempos de una incidencia. */

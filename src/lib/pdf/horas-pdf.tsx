@@ -1,7 +1,7 @@
 import { Text, View } from "@react-pdf/renderer";
 import type { getSiteHoursPeriodo } from "@/lib/centros";
-import { periodoEnCurso, type Periodo } from "@/lib/centros-politica";
-import { diaCorto, tituloPeriodo } from "@/lib/centros-pdf-textos";
+import { antesDelInicio, periodoEnCurso, type Periodo } from "@/lib/centros-politica";
+import { diaCorto, fechaCa, tituloPeriodo } from "@/lib/centros-pdf-textos";
 import { formatDuration, formatMadridTime, madridDayKey } from "@/lib/datetime";
 import { Dato, PaginaCentro, st } from "./centro-base";
 
@@ -19,7 +19,8 @@ export function buildHorasPdf({ companyName, periodo, data, generatedAt }: Props
   const { site, rows, byEmployee, totalPlanned, totalWorked } = data;
   const diff = Math.round(totalWorked) - Math.round(totalPlanned);
   const today = madridDayKey(generatedAt);
-  const enCurso = periodoEnCurso(periodo, site.workdays, generatedAt);
+  const enCurso = periodoEnCurso(periodo, site, generatedAt);
+  const sinEmpezar = antesDelInicio(periodo, site.startsOn);
   return (
     <PaginaCentro
       cab={{ companyName, siteName: site.name, titulo: "Informe d'hores del servei", periodo: tituloPeriodo(periodo), generatedAt }}
@@ -27,7 +28,7 @@ export function buildHorasPdf({ companyName, periodo, data, generatedAt }: Props
       <View style={st.resumen}>
         <Dato label={enCurso ? "Hores previstes fins avui" : "Hores previstes"} valor={formatDuration(totalPlanned)} />
         <Dato label="Hores fitxades" valor={formatDuration(totalWorked)} />
-        <Dato label="Diferència" valor={enCurso ? "Període en curs" : `${diff < 0 ? "-" : diff > 0 ? "+" : ""}${formatDuration(Math.abs(diff))}`} />
+        <Dato label="Diferència" valor={sinEmpezar ? "-" : enCurso ? "Període en curs" : `${diff < 0 ? "-" : diff > 0 ? "+" : ""}${formatDuration(Math.abs(diff))}`} />
       </View>
 
       <View style={[st.row, st.headRow]} fixed>
@@ -58,7 +59,11 @@ export function buildHorasPdf({ companyName, periodo, data, generatedAt }: Props
           </View>
         </View>
       ))}
-      {rows.length === 0 && <Text style={st.nota}>No hi ha dies de servei en aquest període.</Text>}
+      {rows.length === 0 && (
+        <Text style={st.nota}>
+          {sinEmpezar ? `El servei comença el ${fechaCa(site.startsOn!)}.` : "No hi ha dies de servei en aquest període."}
+        </Text>
+      )}
 
       {byEmployee.length > 0 && (
         <View wrap={false}>

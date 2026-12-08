@@ -1,6 +1,6 @@
 import { Text, View } from "@react-pdf/renderer";
 import type { getTasksPeriodo } from "@/lib/centros";
-import { periodoEnCurso, serviceDaysOf, type Periodo } from "@/lib/centros-politica";
+import { antesDelInicio, periodoEnCurso, serviceDaysOf, type Periodo } from "@/lib/centros-politica";
 import { FRECUENCIA_CA, diaCorto, fechaCa, tituloPeriodo } from "@/lib/centros-pdf-textos";
 import { formatMadridTime, madridDayKey } from "@/lib/datetime";
 import { Dato, PaginaCentro, st } from "./centro-base";
@@ -23,7 +23,8 @@ export function buildTareasPdf({ companyName, periodo, data, generatedAt }: Prop
   const summary = semana ? data.summary.filter((t) => t.expected > 0 || t.done > 0) : data.summary;
   // Con el periodo a medias no se da porcentaje ni se marcan faltas: el turno
   // de hoy o las semanales pueden estar aún por hacer.
-  const enCurso = periodoEnCurso(periodo, site.workdays, generatedAt);
+  const enCurso = periodoEnCurso(periodo, site, generatedAt);
+  const sinEmpezar = antesDelInicio(periodo, site.startsOn);
   const conPrevision = summary.filter((t) => t.expected > 0);
   const previstas = conPrevision.reduce((s, t) => s + t.expected, 0);
   const hechas = conPrevision.reduce((s, t) => s + Math.min(t.done, t.expected), 0);
@@ -31,7 +32,7 @@ export function buildTareasPdf({ companyName, periodo, data, generatedAt }: Prop
   const notas = log.filter((l) => l.note).reverse();
 
   // Días con servicio y, si se registró algo en otro día, también ese.
-  const conServicio = new Set(serviceDaysOf(periodo, site.workdays));
+  const conServicio = new Set(serviceDaysOf(periodo, site));
   const conRegistro = new Set(log.map((l) => madridDayKey(l.doneAt)));
   const dias = semana ? periodo.days.filter((d) => conServicio.has(d) || conRegistro.has(d)) : [];
   const horas = new Map<string, string>();
@@ -50,7 +51,7 @@ export function buildTareasPdf({ companyName, periodo, data, generatedAt }: Prop
     >
       <View style={st.resumen}>
         <Dato label="Tasques fetes / previstes" valor={`${hechas} / ${previstas}`} />
-        <Dato label="Compliment" valor={enCurso ? "Període en curs" : previstas > 0 ? `${Math.floor((hechas / previstas) * 100)} %` : "-"} />
+        <Dato label="Compliment" valor={sinEmpezar ? "-" : enCurso ? "Període en curs" : previstas > 0 ? `${Math.floor((hechas / previstas) * 100)} %` : "-"} />
         <Dato label="Registrades per" valor={personas.join(", ") || "-"} />
       </View>
 
@@ -83,6 +84,7 @@ export function buildTareasPdf({ companyName, periodo, data, generatedAt }: Prop
         </View>
       ))}
       {summary.length === 0 && <Text style={st.nota}>No hi ha tasques en aquest període.</Text>}
+      {sinEmpezar && <Text style={st.nota}>El servei comença el {fechaCa(site.startsOn!)}.</Text>}
 
       <Text style={st.nota}>
         {semana

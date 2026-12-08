@@ -115,6 +115,7 @@ export type SiteInput = {
   address: string | null;
   plannedMinutesPerDay: number;
   workdays: string;
+  startsOn?: string | null;
 };
 
 export async function createSite(companyId: string, input: SiteInput) {
@@ -379,7 +380,7 @@ export async function getTasksPeriodo(
     const lastBy = new Map(lastAll.map((l) => [l.templateId, l._max.doneAt]));
     const byTask = new Map(tasks.map((t) => [t.id, t]));
     const upTo = periodo.days[periodo.days.length - 1] < today ? undefined : today;
-    const serviceDays = new Set(serviceDaysOf(periodo, site.workdays));
+    const serviceDays = new Set(serviceDaysOf(periodo, site));
 
     // Hechas = periodos distintos con registro (una diaria hecha dos veces el
     // mismo día cuenta una); las diarias, solo en días con servicio. Así nunca
@@ -401,7 +402,7 @@ export async function getTasksPeriodo(
         frequency: t.frequency,
         active: t.active,
         done: doneCount(t.id, t.frequency),
-        expected: t.active ? expectedInPeriodo(t.frequency, periodo, site.workdays, upTo) : 0,
+        expected: t.active ? expectedInPeriodo(t.frequency, periodo, site, upTo) : 0,
         lastDoneAt: lastBy.get(t.id) ?? null,
       }));
 
@@ -473,7 +474,7 @@ export async function getSiteHoursPeriodo(
       return { ...d, minutes: d.minutes + extra };
     });
 
-  const planned = new Set(serviceDaysOf(periodo, site.workdays));
+  const planned = new Set(serviceDaysOf(periodo, site));
   const upTo = days[days.length - 1] < today ? days[days.length - 1] : today;
 
   const rows = days

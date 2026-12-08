@@ -55,7 +55,7 @@ export default async function RegistroTareasPage({ searchParams }: { searchParam
         )}
       </nav>
 
-      <DescargasPdf base="/dashboard/tareas/registro/pdf" siteId={site.id} month={month} />
+      <DescargasPdf base="/dashboard/tareas/registro/pdf" siteId={site.id} month={month} startsOn={site.startsOn} />
 
       <h2 className="mt-8 text-lg text-navy">Cumplimiento</h2>
       <div className="mt-3 overflow-x-auto rounded-xl border border-navy/10 bg-white">

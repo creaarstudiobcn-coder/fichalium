@@ -3,7 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { withTenant } from "@/lib/tenant";
 import { hasDb, seedTenant, purgeTenant } from "./helpers";
 import {
+  antesDelInicio,
   applyStatusChange,
+  esFecha,
   expectedInMonth,
   expectedInPeriodo,
   parsePeriodo,
@@ -27,6 +29,7 @@ import {
   getSiteHoursPeriodo,
   getTasksPeriodo,
   listSitesFor,
+  updateSite,
   CentroError,
 } from "@/lib/centros";
 import {
@@ -295,18 +298,30 @@ describe("informes de centro — periodos", () => {
 
   it("previstas en una semana: diarias 5, semanales 1, quincenales y más 0", () => {
     const p = periodoSemana("2027-01-11");
-    expect(expectedInPeriodo("DAILY", p, "12345")).toBe(5);
-    expect(expectedInPeriodo("TWICE_WEEKLY", p, "12345")).toBe(2);
-    expect(expectedInPeriodo("WEEKLY", p, "12345")).toBe(1);
-    expect(expectedInPeriodo("FORTNIGHTLY", p, "12345")).toBe(0);
-    expect(expectedInPeriodo("MONTHLY", p, "12345")).toBe(0);
-    expect(expectedInPeriodo("DAILY", p, "12345", "2027-01-12")).toBe(2);
+    expect(expectedInPeriodo("DAILY", p, { workdays: "12345" })).toBe(5);
+    expect(expectedInPeriodo("TWICE_WEEKLY", p, { workdays: "12345" })).toBe(2);
+    expect(expectedInPeriodo("WEEKLY", p, { workdays: "12345" })).toBe(1);
+    expect(expectedInPeriodo("FORTNIGHTLY", p, { workdays: "12345" })).toBe(0);
+    expect(expectedInPeriodo("MONTHLY", p, { workdays: "12345" })).toBe(0);
+    expect(expectedInPeriodo("DAILY", p, { workdays: "12345" }, "2027-01-12")).toBe(2);
+  });
+
+  it("antes del inicio del servicio no hay nada previsto", () => {
+    const servicio = { workdays: "12345", startsOn: "2027-01-01" };
+    expect(expectedInPeriodo("DAILY", periodoMes("2026-12"), servicio)).toBe(0);
+    expect(expectedInPeriodo("WEEKLY", periodoSemana("2026-12-07"), servicio)).toBe(0);
+    expect(expectedInPeriodo("DAILY", periodoSemana("2026-12-28"), servicio)).toBe(1); // solo el viernes 1
+    expect(expectedInPeriodo("DAILY", periodoMes("2027-01"), servicio)).toBe(21);
+    expect(antesDelInicio(periodoMes("2026-12"), "2027-01-01")).toBe(true);
+    expect(antesDelInicio(periodoSemana("2026-12-28"), "2027-01-01")).toBe(false);
+    expect(antesDelInicio(periodoMes("2026-12"), null)).toBe(false);
+    expect(esFecha("2027-02-31")).toBe(false);
   });
 
   it("una semana de lunes a viernes deja de estar en curso el sábado", () => {
     const p = periodoSemana("2027-01-11");
-    expect(periodoEnCurso(p, "12345", new Date("2027-01-15T12:00:00Z"))).toBe(true);
-    expect(periodoEnCurso(p, "12345", new Date("2027-01-16T12:00:00Z"))).toBe(false);
+    expect(periodoEnCurso(p, { workdays: "12345" }, new Date("2027-01-15T12:00:00Z"))).toBe(true);
+    expect(periodoEnCurso(p, { workdays: "12345" }, new Date("2027-01-16T12:00:00Z"))).toBe(false);
     expect(semanasDelMes("2027-01", "2027-01-12")).toEqual(["2026-12-28", "2027-01-04", "2027-01-11"]);
   });
 });
@@ -339,6 +354,15 @@ describe.skipIf(!hasDb)("informes de centro — datos", () => {
     const despues = await getSiteHoursPeriodo(companyId, site.id, semana, new Date("2027-01-20T16:00:00Z"));
     expect(despues.totalWorked).toBe(0);
     expect(despues.totalPlanned).toBe(1500);
+
+    await updateSite(companyId, site.id, {
+      name: "Centro", address: "", plannedMinutesPerDay: 300, workdays: "12345", startsOn: "2027-01-14", active: true,
+    });
+    const conInicio = await getSiteHoursPeriodo(companyId, site.id, semana, new Date("2027-01-20T16:00:00Z"));
+    expect(conInicio.totalPlanned).toBe(600); // jueves y viernes
+    await updateSite(companyId, site.id, {
+      name: "Centro", address: "", plannedMinutesPerDay: 300, workdays: "12345", startsOn: null, active: true,
+    });
 
     const tareas = await getTasksPeriodo(companyId, site.id, semana, new Date("2027-01-20T16:00:00Z"));
     expect(tareas.summary[0]).toMatchObject({ done: 1, expected: 5 });

@@ -266,6 +266,8 @@ model Site {
   // Jornada prevista: minutos por día laborable y días de la semana (1=lunes … 7=domingo).
   plannedMinutesPerDay Int      @default(0) @map("planned_minutes_per_day")
   workdays             String   @default("12345")
+  // Primer día de servicio (YYYY-MM-DD, España). Antes no hay nada previsto. Null = sin límite.
+  startsOn             String?  @map("starts_on")
   active               Boolean  @default(true)
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
 
