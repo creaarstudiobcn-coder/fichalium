@@ -5,6 +5,7 @@ import { isManager, parseMonth } from "@/lib/centros-politica";
 import { assertSiteAccess, getSiteHours, listSitesFor } from "@/lib/centros";
 import { viewerFrom } from "@/lib/sesion-centro";
 import { pickSite } from "@/lib/elegir-centro";
+import { DescargasPdf } from "@/components/DescargasPdf";
 import { formatDuration, formatMadridDate, formatMadridTime, madridDayKey } from "@/lib/datetime";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,8 @@ export default async function HorasCentroPage({ searchParams }: { searchParams: 
   await assertSiteAccess(companyId, viewer, site.id);
 
   const month = parseMonth(Array.isArray(sp.mes) ? sp.mes[0] : sp.mes);
-  const thisMonth = madridDayKey(new Date()).slice(0, 7);
+  const today = madridDayKey(new Date());
+  const thisMonth = today.slice(0, 7);
   const data = await getSiteHours(companyId, site.id, month);
   const diff = data.totalWorked - data.totalPlanned;
   const label = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric", timeZone: "UTC" }).format(
@@ -58,6 +60,8 @@ export default async function HorasCentroPage({ searchParams }: { searchParams: 
           <Link className="rounded-lg border border-navy/15 px-3 py-1 hover:bg-navy/5" href={`?centro=${site.id}&mes=${shiftMonth(month, 1)}`}>→</Link>
         )}
       </nav>
+
+      <DescargasPdf base="/dashboard/horas-centro/pdf" siteId={site.id} month={month} />
 
       <dl className="mt-6 grid gap-3 rounded-xl border border-navy/10 bg-white p-5 text-sm sm:grid-cols-3">
         <div>
@@ -109,7 +113,7 @@ export default async function HorasCentroPage({ searchParams }: { searchParams: 
                     <span key={p.name} className="block">
                       {p.name}:{" "}
                       {p.pairs
-                        .map((x) => `${formatMadridTime(x.in)}–${x.out ? formatMadridTime(x.out) : "en curso"}`)
+                        .map((x) => `${formatMadridTime(x.in)}–${x.out ? formatMadridTime(x.out) : r.day === today ? "en curso" : "sin salida"}`)
                         .join(", ")}
                     </span>
                   ))}

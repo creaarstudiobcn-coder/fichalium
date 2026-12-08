@@ -173,14 +173,85 @@ export function expectedInMonth(
   upTo?: string,
 ): number {
   const days = plannedDays(month, workdays, upTo);
+  if (freq === "FORTNIGHTLY") return new Set(days.map(fortnightIndex)).size;
+  if (freq === "MONTHLY") return days.length > 0 ? 1 : 0;
+  return expectedInWeeks(freq, days);
+}
+
+/** Veces previstas de las tareas de periodo semanal o menor en unos días con servicio. */
+function expectedInWeeks(freq: TaskFrequency, days: string[]): number {
   if (freq === "DAILY") return days.length;
   if (freq === "WEEKLY") return new Set(days.map(isoWeekMonday)).size;
   if (freq === "TWICE_WEEKLY") {
     return new Set(days.map((d) => `${isoWeekMonday(d)}${isoWeekday(d) <= 3 ? "a" : "b"}`)).size;
   }
-  if (freq === "FORTNIGHTLY") return new Set(days.map(fortnightIndex)).size;
-  if (freq === "MONTHLY") return days.length > 0 ? 1 : 0;
   return 0;
+}
+
+/** Periodo de un informe de centro: un mes natural o una semana ISO. */
+export type Periodo =
+  | { tipo: "mes"; mes: string; days: string[] }
+  | { tipo: "semana"; lunes: string; days: string[] };
+
+export function periodoMes(month: string): Periodo {
+  return { tipo: "mes", mes: month, days: daysOfMonth(month) };
+}
+
+/** Semana ISO (lunes a domingo) que contiene ese día. */
+export function periodoSemana(day: string): Periodo {
+  const lunes = isoWeekMonday(day);
+  const t = Date.parse(`${lunes}T12:00:00Z`);
+  const days = Array.from({ length: 7 }, (_, i) =>
+    new Date(t + i * 86400000).toISOString().slice(0, 10),
+  );
+  return { tipo: "semana", lunes, days };
+}
+
+/** ?semana=YYYY-MM-DD manda sobre ?mes=YYYY-MM; si no valen, el mes actual. */
+export function parsePeriodo(
+  q: { semana?: string | null; mes?: string | null },
+  now: Date = new Date(),
+): Periodo {
+  if (q.semana && /^\d{4}-\d{2}-\d{2}$/.test(q.semana)) {
+    const d = new Date(`${q.semana}T12:00:00Z`);
+    // Descarta fechas imposibles (2026-02-31 se convertiría en otro día).
+    if (!Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === q.semana) {
+      return periodoSemana(q.semana);
+    }
+  }
+  return periodoMes(parseMonth(q.mes ?? undefined, now));
+}
+
+/** Lunes de las semanas que tocan un mes y ya han empezado. */
+export function semanasDelMes(month: string, today: string): string[] {
+  return [...new Set(daysOfMonth(month).map(isoWeekMonday))].filter((l) => l <= today);
+}
+
+/**
+ * Veces previstas en un periodo. En una semana, las quincenales o más largas
+ * dan 0: no toca hacerlas cada semana y no deben salir como pendientes.
+ */
+export function expectedInPeriodo(
+  freq: TaskFrequency,
+  periodo: Periodo,
+  workdays: string,
+  upTo?: string,
+): number {
+  if (periodo.tipo === "mes") return expectedInMonth(freq, periodo.mes, workdays, upTo);
+  return expectedInWeeks(freq, serviceDaysOf(periodo, workdays, upTo));
+}
+
+/** ¿Queda algún día con servicio por acabar (hoy incluido)? */
+export function periodoEnCurso(periodo: Periodo, workdays: string, now: Date): boolean {
+  const days = serviceDaysOf(periodo, workdays);
+  const last = days[days.length - 1] ?? periodo.days[periodo.days.length - 1];
+  return last >= madridDayKey(now);
+}
+
+/** Días con servicio de un periodo según el patrón del centro. */
+export function serviceDaysOf(periodo: Periodo, workdays: string, upTo?: string): string[] {
+  const set = parseWorkdays(workdays);
+  return periodo.days.filter((d) => set.has(isoWeekday(d)) && (!upTo || d <= upTo));
 }
 
 /** Datos de tiempos de una incidencia. */

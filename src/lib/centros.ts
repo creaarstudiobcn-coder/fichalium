@@ -11,12 +11,13 @@ import { madridDayKey, madridWallTimeToUtc } from "@/lib/datetime";
 import {
   type CentroViewer,
   canCompleteTasks,
-  daysOfMonth,
-  expectedInMonth,
+  type Periodo,
+  expectedInPeriodo,
   isClient,
   isManager,
   periodKey,
-  plannedDays,
+  periodoMes,
+  serviceDaysOf,
   startOfYearKey,
 } from "@/lib/centros-politica";
 
@@ -310,8 +311,7 @@ export async function completeTask(
   });
 }
 
-function monthRange(month: string): { gte: Date; lte: Date } {
-  const days = daysOfMonth(month);
+function rangeOf(days: string[]): { gte: Date; lte: Date } {
   return {
     gte: madridWallTimeToUtc(`${days[0]}T00:00:00`),
     lte: madridWallTimeToUtc(`${days[days.length - 1]}T23:59:59.999`),
@@ -339,7 +339,17 @@ export async function getTasksMonth(
   month: string,
   now: Date = new Date(),
 ) {
-  const range = monthRange(month);
+  return getTasksPeriodo(companyId, siteId, periodoMes(month), now);
+}
+
+/** Lo mismo para un mes o una semana (PDF). */
+export async function getTasksPeriodo(
+  companyId: string,
+  siteId: string,
+  periodo: Periodo,
+  now: Date = new Date(),
+) {
+  const range = rangeOf(periodo.days);
   const today = madridDayKey(now);
   return withTenant(companyId, async (tx) => {
     const site = await tx.site.findUnique({ where: { id: siteId } });
@@ -368,8 +378,8 @@ export async function getTasksMonth(
     ]);
     const lastBy = new Map(lastAll.map((l) => [l.templateId, l._max.doneAt]));
     const byTask = new Map(tasks.map((t) => [t.id, t]));
-    const upTo = month < today.slice(0, 7) ? undefined : today;
-    const serviceDays = new Set(plannedDays(month, site.workdays));
+    const upTo = periodo.days[periodo.days.length - 1] < today ? undefined : today;
+    const serviceDays = new Set(serviceDaysOf(periodo, site.workdays));
 
     // Hechas = periodos distintos con registro (una diaria hecha dos veces el
     // mismo día cuenta una); las diarias, solo en días con servicio. Así nunca
@@ -391,12 +401,13 @@ export async function getTasksMonth(
         frequency: t.frequency,
         active: t.active,
         done: doneCount(t.id, t.frequency),
-        expected: t.active ? expectedInMonth(t.frequency, month, site.workdays, upTo) : 0,
+        expected: t.active ? expectedInPeriodo(t.frequency, periodo, site.workdays, upTo) : 0,
         lastDoneAt: lastBy.get(t.id) ?? null,
       }));
 
     const log = completions.map((c) => ({
       id: c.id,
+      templateId: c.templateId,
       doneAt: c.doneAt,
       note: c.note,
       by: c.doneBy.name,
@@ -426,8 +437,18 @@ export async function getSiteHours(
   month: string,
   now: Date = new Date(),
 ) {
+  return getSiteHoursPeriodo(companyId, siteId, periodoMes(month), now);
+}
+
+/** Lo mismo para un mes o una semana (PDF). Mismas condiciones de acceso. */
+export async function getSiteHoursPeriodo(
+  companyId: string,
+  siteId: string,
+  periodo: Periodo,
+  now: Date = new Date(),
+) {
   const today = madridDayKey(now);
-  const days = daysOfMonth(month);
+  const days = periodo.days;
   const { site, employees } = await withTenant(companyId, async (tx) => {
     const site = await tx.site.findUnique({ where: { id: siteId } });
     if (!site) throw new CentroError("Centro no encontrado.");
@@ -440,15 +461,20 @@ export async function getSiteHours(
   });
 
   const ids = new Set(employees.map((e) => e.id));
-  const report = await getReport(
-    companyId,
-    { from: days[0], to: days[days.length - 1] },
-    { openEnd: now },
-  );
-  const daily = report.dailyHours.filter((d) => ids.has(d.employeeId));
+  const report = await getReport(companyId, { from: days[0], to: days[days.length - 1] });
+  // Turno abierto: si es de hoy, cuenta hasta ahora. Si es de un día anterior,
+  // faltó fichar la salida: cuenta 0 hasta que se corrija (nunca «hasta ahora»,
+  // que sumaría días enteros).
+  const daily = report.dailyHours
+    .filter((d) => ids.has(d.employeeId))
+    .map((d) => {
+      const open = d.day === today ? d.pairs.find((p) => p.ongoing) : undefined;
+      const extra = open ? Math.max(0, (now.getTime() - open.in.getTime()) / 60000) : 0;
+      return { ...d, minutes: d.minutes + extra };
+    });
 
-  const planned = new Set(plannedDays(month, site.workdays));
-  const upTo = month < today.slice(0, 7) ? days[days.length - 1] : today;
+  const planned = new Set(serviceDaysOf(periodo, site.workdays));
+  const upTo = days[days.length - 1] < today ? days[days.length - 1] : today;
 
   const rows = days
     .filter((d) => d <= upTo)

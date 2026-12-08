@@ -5,6 +5,12 @@ import { hasDb, seedTenant, purgeTenant } from "./helpers";
 import {
   applyStatusChange,
   expectedInMonth,
+  expectedInPeriodo,
+  parsePeriodo,
+  periodoEnCurso,
+  periodoMes,
+  periodoSemana,
+  semanasDelMes,
   isoWeekMonday,
   periodKey,
   plannedDays,
@@ -18,6 +24,8 @@ import {
   createTasks,
   getChecklist,
   getSiteHours,
+  getSiteHoursPeriodo,
+  getTasksPeriodo,
   listSitesFor,
   CentroError,
 } from "@/lib/centros";
@@ -30,6 +38,7 @@ import {
   IncidenciaError,
 } from "@/lib/incidencias";
 import { scopeReportToViewer } from "@/lib/reports";
+import { rangoCorto, tituloPeriodo } from "@/lib/centros-pdf-textos";
 
 // ───────────────────────── reglas puras ─────────────────────────
 describe("centros — reglas puras", () => {
@@ -261,5 +270,79 @@ d("centros — acceso por centro, aislamiento y append-only", () => {
     const other = await getSiteHours(A.companyId, siteA2, month);
     expect(other.byEmployee).toHaveLength(0);
     expect(other.totalWorked).toBe(0);
+  });
+});
+
+// ───────────────────────── PDF por semana y mes ─────────────────────────
+describe("informes de centro — periodos", () => {
+  it("la semana va de lunes a domingo y cruza meses", () => {
+    const p = periodoSemana("2026-12-02");
+    expect(p.days[0]).toBe("2026-11-30");
+    expect(p.days[6]).toBe("2026-12-06");
+    expect(rangoCorto(p.days)).toBe("30/11 – 06/12");
+    expect(tituloPeriodo(p)).toBe("Setmana del 30 de novembre al 6 de desembre de 2026");
+    expect(tituloPeriodo(periodoSemana("2026-12-30"))).toBe("Setmana del 28 de desembre de 2026 al 3 de gener de 2027");
+    expect(tituloPeriodo(periodoSemana("2027-03-01"))).toBe("Setmana de l'1 al 7 de març de 2027");
+    expect(tituloPeriodo(periodoMes("2027-04"))).toBe("Abril de 2027");
+  });
+
+  it("parámetros malos caen en el mes actual", () => {
+    const now = new Date("2027-01-12T12:00:00Z");
+    expect(parsePeriodo({ semana: "2027-02-31" }, now)).toEqual(periodoMes("2027-01"));
+    expect(parsePeriodo({ semana: "x", mes: "2026-12" }, now)).toEqual(periodoMes("2026-12"));
+    expect(parsePeriodo({ semana: "2027-01-06" }, now)).toEqual(periodoSemana("2027-01-04"));
+  });
+
+  it("previstas en una semana: diarias 5, semanales 1, quincenales y más 0", () => {
+    const p = periodoSemana("2027-01-11");
+    expect(expectedInPeriodo("DAILY", p, "12345")).toBe(5);
+    expect(expectedInPeriodo("TWICE_WEEKLY", p, "12345")).toBe(2);
+    expect(expectedInPeriodo("WEEKLY", p, "12345")).toBe(1);
+    expect(expectedInPeriodo("FORTNIGHTLY", p, "12345")).toBe(0);
+    expect(expectedInPeriodo("MONTHLY", p, "12345")).toBe(0);
+    expect(expectedInPeriodo("DAILY", p, "12345", "2027-01-12")).toBe(2);
+  });
+
+  it("una semana de lunes a viernes deja de estar en curso el sábado", () => {
+    const p = periodoSemana("2027-01-11");
+    expect(periodoEnCurso(p, "12345", new Date("2027-01-15T12:00:00Z"))).toBe(true);
+    expect(periodoEnCurso(p, "12345", new Date("2027-01-16T12:00:00Z"))).toBe(false);
+    expect(semanasDelMes("2027-01", "2027-01-12")).toEqual(["2026-12-28", "2027-01-04", "2027-01-11"]);
+  });
+});
+
+describe.skipIf(!hasDb)("informes de centro — datos", () => {
+  let companyId = "";
+  afterAll(async () => {
+    if (companyId) await purgeTenant(companyId);
+  });
+
+  it("una salida sin fichar no suma horas hasta hoy; el turno de hoy sí cuenta", async () => {
+    const t = await seedTenant("pdf-centro");
+    companyId = t.companyId;
+    const site = await createSite(companyId, { name: "Centro", address: "", plannedMinutesPerDay: 300, workdays: "12345" });
+    await createTasks(companyId, site.id, [{ area: "Aules", description: "Airejar", frequency: "DAILY" }]);
+    await withTenant(companyId, async (tx) => {
+      const user = await tx.user.findFirstOrThrow({ where: { companyId } });
+      const emp = await tx.employee.create({ data: { companyId, name: "Ana", email: `ana.${Date.now()}@example.com`, siteId: site.id } });
+      await tx.timeEntry.create({
+        data: { companyId, employeeId: emp.id, type: "CLOCK_IN", timestamp: new Date("2027-01-12T14:00:00Z"), createdBy: user.id },
+      });
+      const task = await tx.taskTemplate.findFirstOrThrow({ where: { siteId: site.id } });
+      await tx.taskCompletion.create({
+        data: { companyId, siteId: site.id, templateId: task.id, doneById: user.id, doneAt: new Date("2027-01-12T15:00:00Z") },
+      });
+    });
+    const semana = periodoSemana("2027-01-11");
+    const mismoDia = await getSiteHoursPeriodo(companyId, site.id, semana, new Date("2027-01-12T16:00:00Z"));
+    expect(mismoDia.totalWorked).toBe(120);
+    const despues = await getSiteHoursPeriodo(companyId, site.id, semana, new Date("2027-01-20T16:00:00Z"));
+    expect(despues.totalWorked).toBe(0);
+    expect(despues.totalPlanned).toBe(1500);
+
+    const tareas = await getTasksPeriodo(companyId, site.id, semana, new Date("2027-01-20T16:00:00Z"));
+    expect(tareas.summary[0]).toMatchObject({ done: 1, expected: 5 });
+    const otra = await getTasksPeriodo(companyId, site.id, periodoSemana("2027-01-18"), new Date("2027-01-30T16:00:00Z"));
+    expect(otra.log).toHaveLength(0);
   });
 });

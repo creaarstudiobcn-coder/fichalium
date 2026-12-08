@@ -5,6 +5,7 @@ import { FREQUENCY_LABEL, parseMonth } from "@/lib/centros-politica";
 import { getTasksMonth, listSitesFor } from "@/lib/centros";
 import { viewerFrom } from "@/lib/sesion-centro";
 import { pickSite } from "@/lib/elegir-centro";
+import { DescargasPdf } from "@/components/DescargasPdf";
 import { formatMadridDate, formatMadridTime, madridDayKey } from "@/lib/datetime";
 
 export const dynamic = "force-dynamic";
@@ -53,6 +54,8 @@ export default async function RegistroTareasPage({ searchParams }: { searchParam
           <Link className="rounded-lg border border-navy/15 px-3 py-1 hover:bg-navy/5" href={`?centro=${site.id}&mes=${shiftMonth(month, 1)}`}>→</Link>
         )}
       </nav>
+
+      <DescargasPdf base="/dashboard/tareas/registro/pdf" siteId={site.id} month={month} />
 
       <h2 className="mt-8 text-lg text-navy">Cumplimiento</h2>
       <div className="mt-3 overflow-x-auto rounded-xl border border-navy/10 bg-white">
