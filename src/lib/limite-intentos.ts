@@ -1,8 +1,9 @@
 // Escudo creaar · límite de intentos de acceso, compartido por todas las instancias (vive en la base).
 // 5 fallos seguidos con un mismo email, o 20 desde una misma IP, en 15 min → 15 min fuera.
 // Guarda solo un hash (sha256) del email y de la IP, nunca el dato en claro. Si la base falla, NO bloquea.
-// La tabla `login_intentos` NO está en el esquema de Prisma a propósito: la crea este módulo. Si un
-// `prisma db push` propusiera borrarla, se puede aceptar: solo son contadores y se vuelve a crear sola.
+// La tabla `login_intentos` NO está en el esquema de Prisma: la crea scripts/apply-rls.mjs con el rol propietario.
+// Aquí NO se puede crear: app_user no tiene CREATE en public y Postgres da error aunque la tabla ya exista
+// (por eso el límite no funcionaba en producción). Tras un `prisma db push` que la borre, pasar apply-rls.
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 
@@ -11,17 +12,6 @@ const MAX_IP = 20;
 
 const h = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 40);
 const claves = (email: string, ip: string) => ({ e: `e:${h(email.trim().toLowerCase())}`, i: `i:${h(ip || "sin-ip")}` });
-
-let tablaLista = false;
-async function tabla() {
-  if (tablaLista) return;
-  await prisma.$executeRawUnsafe(
-    `CREATE TABLE IF NOT EXISTS login_intentos (
-       clave TEXT PRIMARY KEY, fallos INT NOT NULL DEFAULT 0,
-       primero TIMESTAMPTZ NOT NULL DEFAULT now(), bloqueado_hasta TIMESTAMPTZ)`,
-  );
-  tablaLista = true;
-}
 
 /** IP de quien entra (Vercel la pone en x-forwarded-for). Acepta un Request o las cabeceras de NextAuth v4. */
 export function ipDe(req: unknown): string {
@@ -37,7 +27,6 @@ export function ipDe(req: unknown): string {
 /** ¿Está bloqueado este email o esta IP? */
 export async function accesoBloqueado(email: string, ip: string): Promise<boolean> {
   try {
-    await tabla();
     const { e, i } = claves(email, ip);
     const filas = await prisma.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM login_intentos
@@ -52,7 +41,6 @@ export async function accesoBloqueado(email: string, ip: string): Promise<boolea
 /** Apunta un fallo para el email y para la IP. */
 export async function apuntarFallo(email: string, ip: string): Promise<void> {
   try {
-    await tabla();
     const { e, i } = claves(email, ip);
     for (const [clave, max] of [[e, MAX_EMAIL], [i, MAX_IP]] as const) {
       await prisma.$executeRaw`
